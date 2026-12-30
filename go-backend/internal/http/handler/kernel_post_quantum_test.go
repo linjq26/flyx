@@ -12,6 +12,10 @@ func TestKernelSupportsPostQuantumReality(t *testing.T) {
 		want                  bool
 	}{
 		{"xray", "25.5.16", true},
+		{"xray", "Xray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 (go1.27.3 linux/amd64)", true},
+		{"xray", "Xray 25.5.16 (Xray, Penetrates Everything.)", true},
+		{"xray", "Xray 25.5.15 (Xray, Penetrates Everything.)", false},
+		{"xray", "Xray devel (Xray, Penetrates Everything.)", false},
 		{"xray", "v25.10.15", true},
 		{"xray", "26.1", true},
 		{"xray", "25.5.15", false},

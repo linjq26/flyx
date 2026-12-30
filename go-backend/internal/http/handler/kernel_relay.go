@@ -723,5 +723,9 @@ func kernelSupportsPostQuantumReality(k *model.NodeKernel) bool {
 		return false
 	}
 	version := strings.TrimSpace(k.InstalledVersion)
+	// Agent 上报 xray version 的首行，版本号位于产品名和构建说明之间。
+	if fields := strings.Fields(version); len(fields) >= 3 && fields[0] == "Xray" && fields[2] == "(Xray," {
+		version = fields[1]
+	}
 	return installedKernelVersion.MatchString(version) && !versionBelow(version, 25, 5, 16)
 }
