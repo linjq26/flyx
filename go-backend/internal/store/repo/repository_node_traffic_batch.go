@@ -51,7 +51,7 @@ func (r *Repository) SaveNodeMetricBatch(stream string, sequence int64, samples 
 			}
 			traffic := map[int64][2]int64{}
 			for _, sample := range byNode[id] {
-				if sample.Timestamp < baseline.Timestamp {
+				if sample.Timestamp < baseline.Timestamp || lateNodeSample(baseline, sample) {
 					continue
 				}
 				if baseline.Timestamp > 0 {
@@ -91,6 +91,16 @@ func (r *Repository) SaveNodeMetricBatch(stream string, sequence int64, samples 
 // rebootSlackSeconds is how far the computed boot time may move between two
 // samples (clock jitter, report delay) before it counts as a reboot.
 const rebootSlackSeconds = 120
+
+// 面板按接收时间记录采样。同次启动的旧采样可能晚到，不能用它回退计量基准。
+func lateNodeSample(prev model.NodeTrafficBaseline, sample *model.NodeMetric) bool {
+	if sample.Uptime <= 0 || sample.Uptime >= prev.Uptime {
+		return false
+	}
+	elapsed := sample.Timestamp/1000 - prev.Timestamp/1000
+	// 新的运行时长若不超过两次采样的间隔，期间可能发生了真实重启。
+	return sample.Uptime > elapsed && elapsed+prev.Uptime-sample.Uptime <= rebootSlackSeconds
+}
 
 // trafficDelta is the traffic between two counter samples of a node. The
 // counters are the sums over the node's network interfaces since boot.

@@ -109,3 +109,48 @@ func TestNodeTrafficCounterDropsAndReboots(t *testing.T) {
 		t.Fatalf("traffic %v, want %v (a dropped interface must not add its total again)", got, want)
 	}
 }
+
+func TestNodeTrafficLateSamplesKeepLastValidBaseline(t *testing.T) {
+	r, err := Open(filepath.Join(t.TempDir(), "late.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	const start = 1_800_000_000_000
+	batches := [][]*model.NodeMetric{
+		{
+			{NodeID: 1, Timestamp: start, Uptime: 9000, NetInBytes: 10000, NetOutBytes: 20000},
+			{NodeID: 2, Timestamp: start, Uptime: 55, NetInBytes: 800, NetOutBytes: 700},
+		},
+		{
+			{NodeID: 1, Timestamp: start + 15000, Uptime: 9015, NetInBytes: 10300, NetOutBytes: 20400},
+			// 同一毫秒内收到旧采样，下一批还有延迟到达的采样。
+			{NodeID: 1, Timestamp: start + 15000, Uptime: 9005, NetInBytes: 10100, NetOutBytes: 20100},
+		},
+		{
+			{NodeID: 1, Timestamp: start + 15001, Uptime: 9010, NetInBytes: 10200, NetOutBytes: 20200},
+			// 另一台刚开机的节点在两次上报之间发生了真实重启。
+			{NodeID: 2, Timestamp: start + 15001, Uptime: 3, NetInBytes: 50, NetOutBytes: 60},
+		},
+		{{NodeID: 1, Timestamp: start + 20000, Uptime: 9020, NetInBytes: 10500, NetOutBytes: 20600}},
+	}
+	for i, batch := range batches {
+		if err := r.SaveNodeMetricBatch("late", int64(i+1), batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	totals, err := r.NodeTrafficSince(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if totals[1] != [2]int64{500, 600} || totals[2] != [2]int64{50, 60} {
+		t.Fatalf("unexpected traffic after late samples and reboot: %v", totals)
+	}
+	var count int64
+	if err := r.DB().Model(&model.NodeMetric{}).Where("node_id = ?", 1).Count(&count).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count != 5 {
+		t.Fatalf("expected all 5 raw samples, got %d", count)
+	}
+}
